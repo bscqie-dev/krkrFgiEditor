@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
@@ -159,6 +160,7 @@ namespace krkrFgiEditor
         public ViewerWin(Library library, string initial = null)
         {
             this.library = library;
+            Icon = (Icon)new ComponentResourceManager(typeof(MainWin)).GetObject("$this.Icon");
             Text = "多配置组合查看"; StartPosition = FormStartPosition.CenterParent;
             ClientSize = new Size(1000, 650); MinimumSize = new Size(700, 460);
             var split = new SplitContainer { Dock = DockStyle.Fill, Size = ClientSize, SplitterDistance = 340 };
