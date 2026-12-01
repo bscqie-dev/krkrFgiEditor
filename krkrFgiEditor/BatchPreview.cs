@@ -49,27 +49,31 @@ namespace krkrFgiEditor
         {
             coordinate = doc;
             library = profiles;
-            int left = ClientSize.Width;
-            int width = Math.Max(310, left * 2 / 3);
-            ClientSize = new Size(left + width, ClientSize.Height);
-            var panel = new GroupBox { Text = "组合预览", Left = left, Top = 2, Width = width - 6,
-                Height = ClientSize.Height - 6, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Right };
+            var panel = new GroupBox { Text = "组合预览", Dock = DockStyle.Fill };
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 3, ColumnCount = 1 };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 34));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 66));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             selectors = Ui.Column();
             preview = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.CenterImage };
+            listBoxTip.SetToolTip(preview, "点击查看大图");
+            preview.Click += (s, e) =>
+            {
+                if (composed != null) SingleImage.ShowLarge(this, composed, GetName(CurrentLayers()));
+            };
+            preview.ClientSizeChanged += (s, e) => SingleImage.Show(preview, composed);
             var actions = Ui.Row();
             exportOne = Ui.Button("单张导出", () => SingleImage.Save(this, composed, GetName(CurrentLayers())));
             saveProfile = Ui.Button("配置保存", SaveCombination);
             actions.Controls.Add(exportOne); actions.Controls.Add(saveProfile);
             layout.Controls.Add(selectors, 0, 0); layout.Controls.Add(preview, 0, 1); layout.Controls.Add(actions, 0, 2);
-            panel.Controls.Add(layout); Controls.Add(panel);
+            panel.Controls.Add(layout);
+            ArrangeBatchWindow(panel);
             Shown += (s, e) => RefreshPreview();
             groupList.ItemsChanged += QueuePreview;
             layerList.ItemsChanged += QueuePreview;
-            FormClosed += (s, e) => { SingleImage.Show(preview, null); composed?.Dispose(); };
+            preview.Disposed += (s, e) => { preview.Image?.Dispose(); composed?.Dispose(); composed = null; };
         }
 
         private void QueuePreview(object sender, EventArgs e)
@@ -100,9 +104,12 @@ namespace krkrFgiEditor
                     RefreshPreview();
                 }, layer?.Image));
             }
-            composed?.Dispose();
+            var previous = composed;
             composed = groups.All(g => g.Count > 0) ? Layer.GenerateImage(CurrentLayers()) : null;
+            previous?.Dispose();
             SingleImage.Show(preview, composed);
+            preview.Enabled = composed != null;
+            preview.Cursor = composed == null ? Cursors.Default : Cursors.Hand;
             exportOne.Enabled = composed != null;
             saveProfile.Enabled = !sessionOnly && IsCompleted();
         }

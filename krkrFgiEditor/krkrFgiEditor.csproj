@@ -125,6 +125,7 @@
     <Compile Include="EditorControls.cs" />
     <Compile Include="LayerPicker.cs" />
     <Compile Include="BatchPreview.cs" />
+    <Compile Include="BatchLayout.cs" />
     <Compile Include="ConfigurationWindows.cs" />
     <Compile Include="ViewerWin.cs" />
     <Compile Include="Program.cs" />

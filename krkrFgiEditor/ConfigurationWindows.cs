@@ -58,17 +58,39 @@ namespace krkrFgiEditor
             return value;
         }
 
-        public static void Exports(Form owner, ListBox list, Library library)
+        public static void AttachMenu(Form owner, ListBox list, Library library)
         {
             var menu = new ContextMenuStrip();
             var export = new ToolStripMenuItem("导出");
             menu.Items.Add(export);
             export.DropDownItems.Add("路径方式…", null, (s, e) => Ui.Run(owner, () => Export(owner, (Profile)list.SelectedItem, library, false)));
             export.DropDownItems.Add("文件方式（ZIP）…", null, (s, e) => Ui.Run(owner, () => Export(owner, (Profile)list.SelectedItem, library, true)));
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("删除配置…", null, (s, e) => Ui.Run(owner, () =>
+            {
+                if (!(list.SelectedItem is Profile profile)) return;
+                string question = $"确定删除配置“{profile.Name}”吗？坐标文件、图片及已导出的配置包会保留。";
+                if (MessageBox.Show(owner, question, "确认删除配置", MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
+                    library.Delete(profile);
+            }));
+
+            Action<string> remove = id =>
+            {
+                for (int i = 0; i < list.Items.Count; ++i)
+                {
+                    if (((Profile)list.Items[i]).Id != id) continue;
+                    if (list is CheckedListBox checkedList && checkedList.GetItemChecked(i))
+                        checkedList.SetItemChecked(i, false);
+                    list.Items.RemoveAt(i);
+                    break;
+                }
+            };
+            library.ProfileDeleted += remove;
             list.MouseDown += (s, e) => { if (e.Button == MouseButtons.Right) list.SelectedIndex = list.IndexFromPoint(e.Location); };
             menu.Opening += (s, e) => e.Cancel = !(list.SelectedItem is Profile);
             list.ContextMenuStrip = menu;
-            owner.Disposed += (s, e) => menu.Dispose();
+            owner.Disposed += (s, e) => { library.ProfileDeleted -= remove; menu.Dispose(); };
         }
 
         private static void Export(Form owner, Profile profile, Library library, bool package)
@@ -93,7 +115,7 @@ namespace krkrFgiEditor
             Text = "配置保存"; ClientSize = new Size(430, 320); StartPosition = FormStartPosition.CenterParent;
             var actions = Ui.Row(); actions.Dock = DockStyle.Bottom;
             foreach (var profile in library.All()) profiles.Items.Add(profile);
-            CatalogUi.Exports(this, profiles, library);
+            CatalogUi.AttachMenu(this, profiles, library);
             Action<bool> save = append =>
             {
                 Profile selected = profiles.SelectedItem as Profile;

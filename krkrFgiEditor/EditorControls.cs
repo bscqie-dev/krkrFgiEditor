@@ -16,6 +16,13 @@ namespace krkrFgiEditor
             previous?.Dispose();
         }
 
+        public static void ShowLarge(IWin32Window owner, Image image, string title)
+        {
+            if (image == null) return;
+            using (var window = new PictureWin(image) { Text = title })
+                window.ShowDialog(owner);
+        }
+
         internal static void WritePng(Image image, string path) => image.Save(path, ImageFormat.Png);
 
         public static void Save(IWin32Window owner, Image image, string name)

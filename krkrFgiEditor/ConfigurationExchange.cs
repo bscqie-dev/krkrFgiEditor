@@ -165,7 +165,7 @@ namespace krkrFgiEditor
                 {
                     Translate(p, f => Paths.Inside(stage, f));
                     p.SessionFolder = stage;
-                    library.Temporary.Add(p);
+                    library.RegisterTemporary(p);
                     stage = null;
                     return p;
                 }

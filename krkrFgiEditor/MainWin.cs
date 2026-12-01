@@ -286,12 +286,8 @@ namespace krkrFgiEditor
 
         private void FgiBox_Click(object sender, EventArgs e)
         {
-            PictureWin pw = new PictureWin(ResultImage)
-            {
-                Text = picker.GetResultName(selectedLayers)
-            };
-            pw.ShowDialog();
-            pw.Dispose();
+            if (ResultImage != null)
+                SingleImage.ShowLarge(this, ResultImage, picker.GetResultName(selectedLayers));
         }
 
         private void SaveButton_Click(object sender, EventArgs e)

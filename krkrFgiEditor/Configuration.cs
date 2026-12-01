@@ -159,7 +159,9 @@ namespace krkrFgiEditor
     internal sealed class Library : IDisposable
     {
         public readonly string Root;
-        public readonly List<Profile> Temporary = new List<Profile>();
+        private readonly List<Profile> Temporary = new List<Profile>();
+        public event Action<string> ProfileDeleted;
+        private readonly List<string> sessionCaches = new List<string>();
         private string Folder => Path.Combine(Root, "configs");
         public Library(string root) { Root = Path.GetFullPath(root); }
 
@@ -195,10 +197,33 @@ namespace krkrFgiEditor
             }
         }
 
+        public void RegisterTemporary(Profile profile)
+        {
+            Temporary.Add(profile);
+            sessionCaches.Add(profile.SessionFolder);
+        }
+
+        public void Delete(Profile profile)
+        {
+            if (!Temporary.Remove(profile))
+            {
+                Check.That(profile.SessionFolder == null && Guid.TryParseExact(profile.Id, "N", out _), "配置标识无效。");
+                string file = Path.Combine(Folder, profile.Id + ".json");
+                using (File.Open(Path.Combine(Folder, "catalog.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None))
+                {
+                    Check.That(ProfileFormat.Json(ProfileFormat.Read<Profile>(file)) == ProfileFormat.Json(profile),
+                        "配置已更改，请重新打开后确认删除。");
+                    File.Delete(file);
+                }
+            }
+            ProfileDeleted?.Invoke(profile.Id);
+        }
+
         public void Dispose()
         {
-            foreach (var p in Temporary)
-                if (p.SessionFolder != null && Directory.Exists(p.SessionFolder)) Directory.Delete(p.SessionFolder, true);
+            foreach (var folder in sessionCaches)
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            sessionCaches.Clear();
             Temporary.Clear();
         }
     }

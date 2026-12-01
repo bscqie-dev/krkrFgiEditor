@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Drawing;
 using System.IO;
 using System.Threading;
@@ -37,9 +36,8 @@ namespace krkrFgiEditor
         private readonly Func<int, int, Layer> GetLayer;
         private readonly Func<List<Layer>, string> GetName;
 
-        private void BatchWin_HelpButtonClicked(object sender, CancelEventArgs e)
+        private void ShowBatchHelp()
         {
-            e.Cancel = true;
             MessageBox.Show("合成顺序：按照组的顺序从上往下依次覆盖\n" +
                 "合成规则：合成时遍历组内的所有图层", "帮助",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);

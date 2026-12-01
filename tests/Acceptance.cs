@@ -7,6 +7,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
@@ -120,6 +121,7 @@ internal static class Acceptance
             groups.Add(new List<Layer> { layers[1], new Layer { name = "(none)", layerId = -1 } }); names.Items.Add("饰品");
             Invoke(batch, "RefreshPreview");
             Pixels(Field<Image>(batch, "composed"), single, "批量预览与单张原图一致");
+            CheckBatchWindow(batch);
             string singleFile = Path.Combine(root, "single.png");
             SingleImage.WritePng(Field<Image>(batch, "composed"), singleFile);
             using (var png = Image.FromFile(singleFile)) Pixels(png, single, "单张导出 PNG 保留原尺寸与像素");
@@ -147,6 +149,91 @@ internal static class Acceptance
             }
             groups.Clear(); names.Items.Clear(); Invoke(batch, "RefreshPreview");
             Assert(Field<Image>(batch, "composed") == null && !Field<Button>(batch, "exportOne").Enabled, "删空组后禁止空图导出");
+        }
+    }
+
+    static void CheckBatchWindow(BatchWin batch)
+    {
+        var preview = Field<PictureBox>(batch, "preview");
+        var groups = Field<ListBox>(batch, "groupList");
+        var layers = Field<ListBox>(batch, "layerList");
+        var path = Field<TextBox>(batch, "savePath");
+        using (var original = new Bitmap(Field<Image>(batch, "composed")))
+        {
+            batch.Size = batch.MinimumSize;
+            var smallPreview = preview.Size;
+            var smallImage = preview.Image.Size;
+            var smallGroups = groups.Size;
+            var smallLayers = layers.Size;
+            int smallPath = path.Width;
+            batch.Size += new Size(280, 180);
+            Assert(batch.FormBorderStyle == FormBorderStyle.Sizable && batch.MaximizeBox &&
+                preview.Width > smallPreview.Width && preview.Height > smallPreview.Height &&
+                groups.Width > smallGroups.Width && groups.Height > smallGroups.Height &&
+                layers.Width > smallLayers.Width && layers.Height > smallLayers.Height && path.Width > smallPath,
+                "调整窗口时两侧列表、路径栏和预览区域随之伸缩");
+            Assert(preview.Image.Width > smallImage.Width && preview.Image.Height > smallImage.Height,
+                "当前预览按新尺寸重新显示");
+            Pixels(Field<Image>(batch, "composed"), original, "调整窗口保持原尺寸合成图");
+            bool opened = false;
+            using (var timer = new System.Windows.Forms.Timer { Interval = 50 })
+            {
+                timer.Tick += (s, e) =>
+                {
+                    var large = Application.OpenForms.OfType<PictureWin>().FirstOrDefault();
+                    if (large == null) return;
+                    opened = large.Text == "1_2" && Field<PictureBox>(large, "fgiBox").Image != null;
+                    large.Close();
+                };
+                timer.Start();
+                typeof(Control).GetMethod("OnClick", Private).Invoke(preview, new object[] { EventArgs.Empty });
+            }
+            Assert(opened && Field<ToolTip>(batch, "listBoxTip").GetToolTip(preview) == "点击查看大图",
+                "点击当前批量预览打开原大图窗口且有悬停提示");
+        }
+    }
+
+    [DllImport("user32.dll")] static extern IntPtr GetActiveWindow();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int capacity);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+
+    static void ChooseDelete(ListBox list, bool yes)
+    {
+        bool prompted = false;
+        using (var timer = new System.Windows.Forms.Timer { Interval = 50 })
+        {
+            timer.Tick += (s, e) =>
+            {
+                var window = GetActiveWindow();
+                var title = new StringBuilder(128);
+                GetWindowText(window, title, title.Capacity);
+                if (title.ToString() != "确认删除配置") return;
+                prompted = true;
+                PostMessage(window, 0x111, (IntPtr)(yes ? DialogResult.Yes : DialogResult.No), IntPtr.Zero);
+            };
+            timer.Start();
+            list.ContextMenuStrip.Items.Cast<ToolStripItem>().Single(item => item.Text.StartsWith("删除配置")).PerformClick();
+        }
+        Assert(prompted, "右键删除显示确认框");
+    }
+
+    static void DeleteProfile(Library library, Profile profile)
+    {
+        using (var save = new SaveProfileWin(library, profile.Coordinates[0], profile.Coordinates[0].Combinations[0]))
+        using (var viewer = new ViewerWin(library, profile.Id))
+        {
+            var list = Field<ListBox>(save, "profiles");
+            var catalog = Field<CheckedListBox>(viewer, "catalog");
+            var canvas = Field<SceneCanvas>(viewer, "canvas");
+            list.SelectedIndex = list.Items.Cast<Profile>().ToList().FindIndex(p => p.Id == profile.Id);
+            ChooseDelete(list, false);
+            Assert(library.All().Any(p => p.Id == profile.Id) && canvas.Objects.Count == 1, "取消删除保留配置和画布对象");
+            ChooseDelete(list, true);
+            Assert(library.All().All(p => p.Id != profile.Id) && canvas.Objects.Count == 0 &&
+                !list.Items.Cast<Profile>().Any(p => p.Id == profile.Id) && !catalog.Items.Cast<Profile>().Any(p => p.Id == profile.Id),
+                "确认删除后两个配置列表和画布同步移除");
+            Assert(profile.Coordinates.All(c => File.Exists(Paths.Resolve(library.Root, c.Path)) &&
+                c.Images.All(a => File.Exists(Paths.Resolve(library.Root, a.Path)))), "删除配置保留坐标和图片");
         }
     }
 
@@ -245,6 +332,10 @@ internal static class Acceptance
                 var imported = ConfigurationExchange.ImportPath(path, lib, n => n + "乙");
                 Assert(lib.All().Count == 2 && imported.Coordinates.Count == 2, "路径导入自动持久化多个坐标");
                 Viewer(lib, p, imported);
+                var removable = ConfigurationExchange.ImportPath(path, lib, n => n + "删除测试");
+                DeleteProfile(lib, removable);
+                Assert(!File.Exists(Path.Combine(root, "configs", removable.Id + ".json")) && File.Exists(path),
+                    "本地配置清单已删除，原导出文件仍在");
                 ConfigurationExchange.Export(p, root, zip, true);
                 var invalid = ProfileFormat.Copy(p);
                 invalid.Coordinates[0].Combinations[0].Groups[0].Layers[0].LayerId = 999;
@@ -292,6 +383,7 @@ internal static class Acceptance
                 var saved = ConfigurationExchange.ImportPackage(zip, fresh, () => true, n => n + "本地", n => n);
                 Assert(saved.Coordinates.All(c => c.Path.StartsWith("Charactor\\")) && fresh.All().Count == 2, "持久导入复制到 Charactor 并更新路径");
                 Reject(() => ConfigurationExchange.ImportPackage(zip, fresh, () => true, n => n + "冲突", n => n), "重名素材目录禁止覆盖");
+                DeleteProfile(fresh, session);
                 Assert(original.SequenceEqual(File.ReadAllBytes(zip)), "两种导入均保持原包逐字节不变");
             }
             Assert(!Directory.Exists(tempFolder), "会话结束清理临时素材");

@@ -8,7 +8,8 @@ namespace krkrFgiEditor
         public PictureWin(Image image)
         {
             InitializeComponent();
-            fgiBox.Image = Program.ResizeImage(image, fgiBox.Width, fgiBox.Height);
+            SingleImage.Show(fgiBox, image);
+            Disposed += (s, e) => fgiBox.Image?.Dispose();
         }
     }
 }

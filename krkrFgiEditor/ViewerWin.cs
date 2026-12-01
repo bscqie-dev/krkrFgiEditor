@@ -165,10 +165,10 @@ namespace krkrFgiEditor
             var sidebar = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 3, ColumnCount = 1 };
             sidebar.RowStyles.Add(new RowStyle(SizeType.AutoSize)); sidebar.RowStyles.Add(new RowStyle(SizeType.Percent, 28));
             sidebar.RowStyles.Add(new RowStyle(SizeType.Percent, 72));
-            sidebar.Controls.Add(Ui.Label("勾选配置加入画布，右键导出配置"), 0, 0);
+            sidebar.Controls.Add(Ui.Label("勾选配置加入画布，右键导出或删除配置"), 0, 0);
             sidebar.Controls.Add(catalog, 0, 1); sidebar.Controls.Add(controls, 0, 2);
             split.Panel1.Controls.Add(sidebar); split.Panel2.Controls.Add(canvas); Controls.Add(split);
-            CatalogUi.Exports(this, catalog, library);
+            CatalogUi.AttachMenu(this, catalog, library);
             foreach (var p in library.All()) catalog.Items.Add(p);
             string dir = Path.Combine(library.Root, "background");
             backgrounds = Directory.Exists(dir) ? Directory.GetFiles(dir)
@@ -252,7 +252,8 @@ namespace krkrFgiEditor
                     d => { obj.StepCombination(d); RefreshControls(); }));
                 controls.Controls.Add(Ui.Button("打开当前组合的批量预览", () =>
                 {
-                    using (var batch = BatchWin.ForDocument(obj.Document, library, obj.Combination, selected.SessionFolder != null))
+                    using (var document = obj.Spec.Open(library.Root))
+                    using (var batch = BatchWin.ForDocument(document, library, obj.Combination, selected.SessionFolder != null))
                         batch.ShowDialog(this);
                 }));
                 foreach (var group in obj.Combination.Groups)
