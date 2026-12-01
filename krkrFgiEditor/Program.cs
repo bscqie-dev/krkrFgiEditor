@@ -34,7 +34,7 @@ namespace krkrFgiEditor
                 newWidth = width;
                 newHeight = (int)(image.Height / widthRatio);
             }
-            return image.GetThumbnailImage(newWidth, newHeight, () => false, IntPtr.Zero);
+            return image.GetThumbnailImage(Math.Max(1, newWidth), Math.Max(1, newHeight), () => false, IntPtr.Zero);
         }
 
         public static unsafe Bitmap GetTransparent(in Image image, byte opacity)
@@ -100,6 +100,8 @@ namespace krkrFgiEditor
         public int top;
         public byte opacity;
         public int layerId;
+        internal int sourceGroup;
+        internal string sourcePath;
         public Image Image
         {
             get
@@ -166,8 +168,9 @@ namespace krkrFgiEditor
                         g.DrawImage(layer.Image, layer.left - left, layer.top - top,
                             layer.Image.Width, layer.Image.Height);
                     else
-                        g.DrawImage(Program.GetTransparent(layer.Image, layer.opacity),
-                            layer.left - left, layer.top - top,
+                        using (var translucent = Program.GetTransparent(layer.Image, layer.opacity))
+                            g.DrawImage(translucent,
+                                layer.left - left, layer.top - top,
                             layer.Image.Width, layer.Image.Height);
             g.Dispose();
             return image;

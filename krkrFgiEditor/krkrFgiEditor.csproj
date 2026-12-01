@@ -60,6 +60,9 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
     <Reference Include="PresentationCore" />
     <Reference Include="PresentationFramework" />
     <Reference Include="System" />
@@ -116,6 +119,14 @@
     <Compile Include="MainWin.Designer.cs">
       <DependentUpon>MainWin.cs</DependentUpon>
     </Compile>
+    <Compile Include="CoordinateDocument.cs" />
+    <Compile Include="Configuration.cs" />
+    <Compile Include="ConfigurationExchange.cs" />
+    <Compile Include="EditorControls.cs" />
+    <Compile Include="LayerPicker.cs" />
+    <Compile Include="BatchPreview.cs" />
+    <Compile Include="ConfigurationWindows.cs" />
+    <Compile Include="ViewerWin.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <EmbeddedResource Include="BatchWin.resx">

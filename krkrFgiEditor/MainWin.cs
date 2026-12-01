@@ -4,7 +4,6 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 namespace krkrFgiEditor
@@ -25,6 +24,7 @@ namespace krkrFgiEditor
             groupLayers = new List<GroupLayer>();
             selectedLayers = new List<Layer>();
             layerAlphas = new Dictionary<int, int>();
+            InstallConfigurationCommands();
         }
 
         private Image resultImage;
@@ -45,7 +45,7 @@ namespace krkrFgiEditor
                 resultImage = value;
             }
         }
-        private string character;
+        private LayerPicker picker;
         private readonly Dictionary<int, int> layerAlphas;
 
         private void OpenFile_Click(object sender, EventArgs e)
@@ -78,227 +78,57 @@ namespace krkrFgiEditor
             layerPanel.Enabled = false;
             saveButton.Enabled = false;
             batchButton.Enabled = false;
-            fgiBox.Image = null;
+            SingleImage.Show(fgiBox, null);
             ResultImage = null;
+            picker = null;
             groupBox.Items.Clear();
             layerBox.Items.Clear();
             layerAlphas.Clear();
             selectedLayers.Clear();
             selectedBox.Items.Clear();
             groupLayers.Clear();
-            groupLayers.Add(new GroupLayer
-            {
-                name = "(none)",
-                groupLayerId = -1,
-                layers = new List<Layer>()
-            });
-            GC.Collect();
+            document?.Dispose();
+            document = null;
         }
+
+        private CoordinateDocument document;
 
         private void Initialize(string path)
         {
             encodingBox.SelectedIndex = -1;
-            if (Path.GetExtension(path) == ".json")
-                JSONInitialize(path);
+            if (string.Equals(Path.GetExtension(path), ".json", StringComparison.OrdinalIgnoreCase))
+                LoadDocument(path, 0);
             else
                 encodingBox.SelectedIndex = DetectEncoding(path);
         }
 
-        private void TXTInitialize(string path, Encoding encoding)
+        private void LoadDocument(string path, int codePage)
         {
             ClearAll();
-            DirectoryInfo dir = new DirectoryInfo(Path.GetDirectoryName(path));
-            character = Path.GetFileNameWithoutExtension(path);
-            List<string> errorImages = new List<string>();
-            using (StreamReader sr = new StreamReader(path, encoding))
+            try
             {
-                foreach (string line in Regex.Split(sr.ReadToEnd(), "\r\n"))
+                document = CoordinateDocument.Load(path, codePage);
+                groupLayers.AddRange(document.Groups);
+                picker = new LayerPicker(document);
+                if (document.Missing.Count > 0)
+                    MessageBox.Show("图片读取失败：" + Environment.NewLine + string.Join(Environment.NewLine, document.Missing));
+                if (!document.Layers.Any()) throw new InvalidDataException("坐标文件没有可读取的图层：" + path);
+                if (codePage == 0)
                 {
-                    string[] attrs = line.Split('\t');
-                    if (attrs[0] == "0")
-                    {
-                        FileInfo[] infos = dir.GetFiles($"{character}_{attrs[9]}.*");
-                        try
-                        {
-                            if (!string.IsNullOrEmpty(attrs[10]))
-                            {
-                                int groupLayerId = int.Parse(attrs[10]);
-                                if (!HasGroupLayerId(groupLayerId, out int index))
-                                    groupLayers.Add(new GroupLayer
-                                    {
-                                        groupLayerId = groupLayerId,
-                                        layers = new List<Layer>()
-                                    });
-                                groupLayers[index].layers.Add(new Layer
-                                {
-                                    name = attrs[1],
-                                    left = int.Parse(attrs[2]),
-                                    top = int.Parse(attrs[3]),
-                                    opacity = byte.Parse(attrs[7]),
-                                    layerId = int.Parse(attrs[9]),
-                                    Image = Image.FromFile(infos[0].FullName)
-                                });
-                            }
-                            else
-                                groupLayers[0].layers.Add(new Layer
-                                {
-                                    name = attrs[1],
-                                    left = int.Parse(attrs[2]),
-                                    top = int.Parse(attrs[3]),
-                                    opacity = byte.Parse(attrs[7]),
-                                    layerId = int.Parse(attrs[9]),
-                                    Image = Image.FromFile(infos[0].FullName)
-                                });
-                        }
-                        catch (IndexOutOfRangeException)
-                        {
-                            errorImages.Add(attrs[9]);
-                            continue;
-                        }
-                    }
-                    else if (attrs[0] == "2")
-                        if (HasGroupLayerId(int.Parse(attrs[9]), out int index))
-                            groupLayers[index].name = attrs[1];
+                    encodingBox.DropDownStyle = ComboBoxStyle.DropDown;
+                    encodingBox.Text = "ASCII";
                 }
+                else encodingLabel.Enabled = encodingBox.Enabled = detectEncoding.Enabled = true;
+                picker.InitializeGroupBox(groupBox);
+                layerPanel.Enabled = batchButton.Enabled = true;
             }
-            if (errorImages.Count > 0)
-            {
-                string message = "图片读取失败：";
-                foreach (string layerId in errorImages)
-                    message += $"{character}_{layerId}、";
-                message = message.Substring(0, message.Length - 1);
-                MessageBox.Show(message, "",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-            encodingLabel.Enabled = true;
-            encodingBox.Enabled = true;
-            detectEncoding.Enabled = true;
-            if (IsEmpty(groupLayers))
-            {
-                MessageBox.Show("加载失败！", "",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return;
-            }
-            InitializeGroupBox(groupBox);
-            layerPanel.Enabled = true;
-            batchButton.Enabled = true;
-        }
-
-        private void JSONInitialize(string path)
-        {
-            ClearAll();
-            DirectoryInfo dir = new DirectoryInfo(Path.GetDirectoryName(path));
-            character = Path.GetFileNameWithoutExtension(path);
-            character = Path.GetFileNameWithoutExtension(character);
-            List<string> errorImages = new List<string>();
-            string json = File.ReadAllText(path);
-            MatchCollection matches = Regex.Matches(json,
-                "{(?:\\s*\"(?:(?:\\\\.)|[^\\\\\"])*\"\\s*:\\s*(?:\"(?:(?:\\\\.)|[^\\\\\"])*\"|\\d+)\\s*,?\\s*)*}");
-            List<Dictionary<string, string>> items = new List<Dictionary<string, string>>();
-            for (int i = 0; i < matches.Count; i++)
-            {
-                items.Add(new Dictionary<string, string>());
-                MatchCollection pairs = Regex.Matches(matches[i].Value,
-                "\"((?:(?:\\\\.)|[^\\\\\"])*)\"\\s*:\\s*(\"(?:(?:\\\\.)|[^\\\\\"])*\"|\\d+)");
-                foreach (Match pair in pairs)
-                    items[i].Add(pair.Groups[1].Value, pair.Groups[2].Value);
-            }
-            foreach (Dictionary<string, string> item in items)
-            {
-                if (!item.ContainsKey("layer_type"))
-                    continue;
-                int layerType = int.Parse(item["layer_type"]);
-                if (layerType == 0)
-                {
-                    FileInfo[] infos = dir.GetFiles($"{character}_{item["layer_id"]}.*");
-                    try
-                    {
-                        if (item.ContainsKey("group_layer_id"))
-                        {
-                            int groupLayerId = int.Parse(item["group_layer_id"]);
-                            if (!HasGroupLayerId(groupLayerId, out int index))
-                                groupLayers.Add(new GroupLayer
-                                {
-                                    groupLayerId = groupLayerId,
-                                    layers = new List<Layer>()
-                                });
-                            groupLayers[index].layers.Add(new Layer
-                            {
-                                name = GetTrueString(item["name"]),
-                                left = int.Parse(item["left"]),
-                                top = int.Parse(item["top"]),
-                                opacity = byte.Parse(item["opacity"]),
-                                layerId = int.Parse(item["layer_id"]),
-                                Image = Image.FromFile(infos[0].FullName)
-                            });
-                        }
-                        else
-                            groupLayers[0].layers.Add(new Layer
-                            {
-                                name = GetTrueString(item["name"]),
-                                left = int.Parse(item["left"]),
-                                top = int.Parse(item["top"]),
-                                opacity = byte.Parse(item["opacity"]),
-                                layerId = int.Parse(item["layer_id"]),
-                                Image = Image.FromFile(infos[0].FullName)
-                            });
-                    }
-                    catch (IndexOutOfRangeException)
-                    {
-                        errorImages.Add(item["layer_id"]);
-                        continue;
-                    }
-                }
-                else if (layerType == 2)
-                    if (HasGroupLayerId(int.Parse(item["layer_id"]), out int index))
-                        groupLayers[index].name = GetTrueString(item["name"]);
-            }
-            if (errorImages.Count > 0)
-            {
-                string message = "图片读取失败：";
-                foreach (string layerId in errorImages)
-                    message += $"{character}_{layerId}、";
-                message = message.Substring(0, message.Length - 1);
-                MessageBox.Show(message, "",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-            encodingBox.DropDownStyle = ComboBoxStyle.DropDown;
-            encodingBox.Text = "ASCII";
-            if (IsEmpty(groupLayers))
-            {
-                MessageBox.Show("加载失败！", "",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return;
-            }
-            InitializeGroupBox(groupBox);
-            layerPanel.Enabled = true;
-            batchButton.Enabled = true;
-        }
-
-        string GetTrueString(string str)
-        {
-            str = str.Substring(1, str.Length - 1);
-            return Regex.Unescape(str);
-        }
-
-        private bool IsEmpty(List<GroupLayer> groupLayers)
-        {
-            foreach (GroupLayer groupLayer in groupLayers)
-                if (groupLayer.layers.Count > 0)
-                    return false;
-            return true;
-        }
-
-        private void InitializeGroupBox(ComboBox box)
-        {
-            foreach (GroupLayer groupLayer in groupLayers)
-                box.Items.Add(groupLayer.name);
-            box.SelectedIndex = 0;
+            catch (Exception ex) { Ui.Error(this, ex); }
         }
 
         private void Layer_HoveredIndexChanged(object sender, EventArgs e)
         {
-            if (layerBox.HoveredIndex == -1 ||
+            if (groupBox.SelectedIndex < 0 || groupBox.SelectedIndex >= groupLayers.Count ||
+                layerBox.HoveredIndex < 0 || layerBox.HoveredIndex >= groupLayers[groupBox.SelectedIndex].layers.Count ||
                 selectedLayers.Contains(groupLayers[groupBox.SelectedIndex].layers[layerBox.HoveredIndex]))
                 ShowFgi(ResultImage);
             else
@@ -315,65 +145,12 @@ namespace krkrFgiEditor
             }
         }
 
-        private bool HasGroupLayerId(int groupLayerId, out int index)
-        {
-            for (index = 0; index < groupLayers.Count; index++)
-                if (groupLayers[index].groupLayerId == groupLayerId)
-                    return true;
-            return false;
-        }
-
-        private void SetLayerBox(ComboBox box, int index)
-        {
-            box.Items.Clear();
-            foreach (Layer layer in groupLayers[index].layers)
-                box.Items.Add(layer.name);
-            box.DropDownHeight = Math.Min(box.Items.Count, 10) * 100 + 2;
-            box.SelectedIndex = -1;
-        }
-
         private void LayerBox_DrawItem(object sender, DrawItemEventArgs e)
         {
-            DrawItem(layerBox, groupBox, e);
+            picker?.DrawItem(layerBox, groupBox, e);
         }
 
-        private void DrawItem(ComboBox layerBox, ComboBox groupBox, DrawItemEventArgs e)
-        {
-            e.DrawBackground();
-            if (e.Index > -1)
-            {
-                if ((e.State & DrawItemState.ComboBoxEdit) != 0)
-                    e.Graphics.DrawString(layerBox.Items[e.Index].ToString(),
-                        e.Font, new SolidBrush(e.ForeColor), e.Bounds,
-                        StringFormat.GenericDefault);
-                else
-                {
-                    int height = layerBox.GetItemHeight(e.Index);
-                    int barWidth = layerBox.Items.Count > 10 ? SystemInformation.VerticalScrollBarWidth : 0;
-                    Image icon = Program.ResizeImage(groupLayers[groupBox.SelectedIndex].layers[e.Index].Image,
-                        height, height);
-                    e.Graphics.DrawImage(icon, e.Bounds.Left + (height - icon.Width) / 2,
-                        e.Bounds.Top + (height - icon.Height) / 2);
-                    e.Graphics.DrawString(layerBox.Items[e.Index].ToString(),
-                        e.Font, new SolidBrush(e.ForeColor),
-                        new Rectangle(e.Bounds.Left + height, e.Bounds.Top,
-                        layerBox.ClientSize.Width - height - barWidth,
-                        height),
-                        new StringFormat()
-                        {
-                            Alignment = StringAlignment.Center,
-                            LineAlignment = StringAlignment.Center
-                        });
-                    icon.Dispose();
-                }
-            }
-        }
-
-        private void LayerBox_MeasureItem(object sender, MeasureItemEventArgs e)
-        {
-            if (e.Index > -1)
-                e.ItemHeight = 100;
-        }
+        private void LayerBox_MeasureItem(object sender, MeasureItemEventArgs e) => LayerPicker.Measure(sender, e);
 
         private void LayerBox_SelectedIndexChanged(object sender, EventArgs e)
         {
@@ -386,7 +163,7 @@ namespace krkrFgiEditor
 
         private void GroupBox_SelectedIndexChanged(object sender, EventArgs e)
         {
-            SetLayerBox(layerBox, groupBox.SelectedIndex);
+            picker?.SetLayerBox(layerBox, groupBox.SelectedIndex);
         }
 
         private void CancelButton_Click(object sender, EventArgs e)
@@ -504,46 +281,22 @@ namespace krkrFgiEditor
 
         private void ShowFgi(Image image)
         {
-            if (image == null)
-                fgiBox.Image = null;
-            else
-                fgiBox.Image = Program.ResizeImage(image,
-                    fgiBox.Width, fgiBox.Height);
+            SingleImage.Show(fgiBox, image);
         }
 
         private void FgiBox_Click(object sender, EventArgs e)
         {
             PictureWin pw = new PictureWin(ResultImage)
             {
-                Text = GetResultName(selectedLayers)
+                Text = picker.GetResultName(selectedLayers)
             };
             pw.ShowDialog();
             pw.Dispose();
         }
 
-        private string GetResultName(List<Layer> layers)
-        {
-            string name = character;
-            foreach (Layer layer in layers)
-                if (layer.Image != null)
-                    name += "_" + layer.layerId;
-            return name;
-        }
-
         private void SaveButton_Click(object sender, EventArgs e)
         {
-            SaveFileDialog sfd = new SaveFileDialog
-            {
-                FileName = GetResultName(selectedLayers),
-                Filter = "图片文件|*.png"
-            };
-            if (sfd.ShowDialog() == DialogResult.OK)
-            {
-                ResultImage.Save(sfd.FileName);
-                MessageBox.Show("保存成功！", "",
-                    MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }
-            sfd.Dispose();
+            SingleImage.Save(this, ResultImage, picker.GetResultName(selectedLayers));
         }
 
         private void EncodingBox_SelectedIndexChanged(object sender, EventArgs e)
@@ -556,7 +309,7 @@ namespace krkrFgiEditor
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
-            TXTInitialize(filePath.Text, encodings[encodingBox.SelectedIndex]);
+            LoadDocument(filePath.Text, encodings[encodingBox.SelectedIndex].CodePage);
         }
 
         private int DetectEncoding(string path)
@@ -629,11 +382,8 @@ namespace krkrFgiEditor
 
         private void BatchButton_Click(object sender, EventArgs e)
         {
-            BatchWin bw = new BatchWin(InitializeGroupBox,
-                SetLayerBox, LayerBox_MeasureItem, DrawItem,
-                (i, j) => groupLayers[i].layers[j], GetResultName);
-            bw.ShowDialog();
-            bw.Dispose();
+            using (var window = BatchWin.ForDocument(document, library))
+                window.ShowDialog(this);
         }
     }
 }
