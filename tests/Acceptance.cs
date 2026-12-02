@@ -131,6 +131,9 @@ internal static class Acceptance
             var choices = Field<Dictionary<List<Layer>, Layer>>(batch, "choices");
             Assert(choices[groups[0]] == layers[2] && choices[groups[1]] == layers[1], "首尾循环与独立选择");
             InvokeClick(controls.Controls[0].Controls.OfType<Button>().Last());
+            Pick(controls.Controls[1], 1);
+            Assert(choices[groups[1]].Image == null && choices[groups[0]] == layers[0], "批量下拉直选空白候选且保留其他组选项");
+            Pick(controls.Controls[1], 0);
             Invoke(batch, "MoveSelected", 1, true);
             Invoke(batch, "RefreshPreview");
             using (var reversed = Layer.GenerateImage(new List<Layer> { layers[1], layers[0] }))
@@ -237,6 +240,13 @@ internal static class Acceptance
         }
     }
 
+    static void Pick(Control row, int index)
+    {
+        var picker = row.Controls.OfType<ComboBox>().Single();
+        picker.SelectedIndex = index;
+        typeof(ComboBox).GetMethod("OnSelectionChangeCommitted", Private).Invoke(picker, new object[] { EventArgs.Empty });
+    }
+
     static void InvokeClick(Button b) => typeof(Button).GetMethod("OnClick", Private).Invoke(b, new object[] { EventArgs.Empty });
 
     static void Viewer(Library library, Profile first, Profile second)
@@ -252,8 +262,15 @@ internal static class Acceptance
             Assert(canvas.Objects.Count == 2, "两个配置对应两个对象");
             var a = canvas.Objects[0]; var b = canvas.Objects[1];
             a.Position = new PointF(4, 6); a.Scale = 2;
-            a.SelectCoordinate(1); a.StepLayer(a.Combination.Groups[0], -1);
-            a.SelectCoordinate(0); a.StepCombination(1);
+            var actions = Field<FlowLayoutPanel>(viewer, "controls");
+            Func<string, Control> row = title => actions.Controls.Cast<Control>()
+                .First(c => c.Controls.OfType<Label>().Any(l => l.Text == title));
+            Pick(row("坐标"), 1);
+            Pick(row(a.Combination.Groups[0].Name), 1);
+            Assert(a.Coordinate == 1 && a.Combination.Groups[0].Selected == 1, "查看窗口下拉直选坐标和图层");
+            Pick(row("坐标"), 0);
+            Pick(row("组合"), 1);
+            Assert(a.Combination == a.Spec.Combinations[1], "查看窗口下拉直选组合");
             Assert(canvas.Objects.Count == 2 && b.Coordinate == 0 && b.Scale == 1 && b.Position.IsEmpty &&
                 a.Scale == 2 && a.Position == new PointF(4, 6), "坐标、组合、图层切换保留各自对象及变换");
             canvas.Dock = DockStyle.None;
@@ -265,12 +282,12 @@ internal static class Acceptance
             Assert(a.Position == new PointF(14, 16) && b.Position.IsEmpty, "鼠标拖动独立对象");
             Invoke(canvas, "OnMouseWheel", new MouseEventArgs(MouseButtons.None, 0, 21, 22, 120));
             Assert(a.Scale > 2 && b.Scale == 1, "滚轮缩放独立对象");
-            var actions = Field<FlowLayoutPanel>(viewer, "controls");
-            var z = actions.Controls.Cast<Control>().First(c => c.Controls.OfType<Label>().Any(l => l.Text == "对象层级"));
+            var z = row("对象层级");
+            Assert(!z.Controls.OfType<ComboBox>().Any(), "对象层级仅使用加减按钮");
             InvokeClick(z.Controls.OfType<Button>().Last());
             Assert(canvas.Objects.Last() == a, "对象层级加号调整绘制顺序");
             var pos = a.Position; var scale = a.Scale;
-            Invoke(viewer, "ChangeBackground", 1);
+            Pick(row("背景"), 1);
             using (var bitmap = canvas.Snapshot())
             {
                 Assert(bitmap.Size == new Size(64,64) && bitmap.GetPixel(63,63).ToArgb() == Color.Black.ToArgb() &&

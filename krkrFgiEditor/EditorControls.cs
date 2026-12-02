@@ -76,7 +76,31 @@ namespace krkrFgiEditor
             while (parent.Controls.Count > 0) parent.Controls[0].Dispose();
         }
 
-        public static Control Switch(string title, string value, int count, Action<int> step, Image image = null)
+        public static Control ChoiceSwitch(string title, IEnumerable<string> names, int current, Action<int> select,
+            Image image = null, string empty = "空组", Action<int> step = null)
+        {
+            string[] items = names.ToArray();
+            var picker = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = title,
+                Width = 128, Enabled = items.Length > 1 };
+            picker.Items.AddRange(items);
+            if (current < 0)
+            {
+                picker.Items.Insert(0, empty);
+                picker.SelectedIndex = 0;
+            }
+            else picker.SelectedIndex = current;
+            picker.SelectionChangeCommitted += (s, e) =>
+            {
+                int selected = picker.SelectedIndex - (current < 0 ? 1 : 0);
+                if (selected < 0 || selected == current) return;
+                Run(picker.FindForm(), () => select(selected));
+                // A successful change rebuilds the row. Restore the displayed choice if loading failed.
+                if (!picker.IsDisposed) picker.SelectedIndex = Math.Max(0, current);
+            };
+            return Switch(title, picker, items.Length, step ?? (d => select(Step(current, d, items.Length))), image);
+        }
+
+        public static Control Switch(string title, Control value, int count, Action<int> step, Image image = null)
         {
             var row = Row();
             row.Controls.Add(Label(title));
@@ -85,7 +109,7 @@ namespace krkrFgiEditor
             previous.Enabled = next.Enabled = count > 1;
             row.Controls.Add(previous);
             if (image != null) row.Controls.Add(new PictureBox { Width = 38, Height = 34, Image = image, SizeMode = PictureBoxSizeMode.Zoom });
-            row.Controls.Add(Label(value));
+            row.Controls.Add(value);
             row.Controls.Add(next);
             return row;
         }

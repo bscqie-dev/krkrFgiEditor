@@ -43,21 +43,22 @@ namespace krkrFgiEditor
             Render();
         }
 
-        public void StepCombination(int delta)
+        public void SelectCombination(int index)
         {
-            combinations[Coordinate] = Ui.Step(combinations[Coordinate], delta, Spec.Combinations.Count);
+            combinations[Coordinate] = index;
             Render();
         }
 
         public Layer Selected(ChoiceGroup group)
         {
-            LayerRef r = group.Layers[group.Selected];
-            return r.Blank ? null : layers[r.LayerId];
+            return Resolve(group.Layers[group.Selected]);
         }
 
-        public void StepLayer(ChoiceGroup group, int delta)
+        public Layer Resolve(LayerRef r) => r.Blank ? null : layers[r.LayerId];
+
+        public void SelectLayer(ChoiceGroup group, int index)
         {
-            group.Selected = Ui.Step(group.Selected, delta, group.Layers.Count);
+            group.Selected = index;
             Render();
         }
 
@@ -212,22 +213,30 @@ namespace krkrFgiEditor
         {
             for (int i = 0; i < backgrounds.Length; i++)
             {
-                background = Ui.Step(background, delta, backgrounds.Length);
+                int candidate = Ui.Step(background, delta, backgrounds.Length);
                 try
                 {
-                    var img = CoordinateDocument.ReadImage(backgrounds[background]);
-                    canvas.Backdrop?.Dispose(); canvas.Backdrop = img;
+                    SelectBackground(candidate);
                     return;
                 }
-                catch (InvalidDataException) { }
+                catch (InvalidDataException) { background = candidate; }
             }
             canvas.Backdrop?.Dispose(); canvas.Backdrop = null; background = -1;
+        }
+
+        private void SelectBackground(int index)
+        {
+            var image = CoordinateDocument.ReadImage(backgrounds[index]);
+            canvas.Backdrop?.Dispose();
+            canvas.Backdrop = image;
+            background = index;
         }
 
         private void RefreshControls()
         {
             Ui.Clear(controls);
-            controls.Controls.Add(Ui.Switch("背景", background < 0 ? "透明" : Path.GetFileName(backgrounds[background]), backgrounds.Length,
+            controls.Controls.Add(Ui.ChoiceSwitch("背景", backgrounds.Select(Path.GetFileName), background,
+                i => { SelectBackground(i); RefreshControls(); }, empty: "透明", step:
                 d => { ChangeBackground(d); RefreshControls(); }));
             if (canvas.Backdrop == null)
             {
@@ -242,16 +251,16 @@ namespace krkrFgiEditor
             var obj = canvas.Objects.Find(o => o.Profile.Id == selected?.Id);
             if (obj != null)
             {
-                controls.Controls.Add(Ui.Switch("对象层级", (canvas.Objects.IndexOf(obj) + 1) + " / " + canvas.Objects.Count,
+                controls.Controls.Add(Ui.Switch("对象层级", Ui.Label((canvas.Objects.IndexOf(obj) + 1) + " / " + canvas.Objects.Count),
                     canvas.Objects.Count, d =>
                     {
                         int index = Ui.Step(canvas.Objects.IndexOf(obj), d, canvas.Objects.Count);
                         canvas.Objects.Remove(obj); canvas.Objects.Insert(index, obj); RefreshControls();
                     }));
-                controls.Controls.Add(Ui.Switch("坐标", Path.GetFileName(obj.Spec.Path), obj.Profile.Coordinates.Count, d =>
-                { obj.SelectCoordinate(Ui.Step(obj.Coordinate, d, obj.Profile.Coordinates.Count)); RefreshControls(); }));
-                controls.Controls.Add(Ui.Switch("组合", obj.Combination.Name, obj.Spec.Combinations.Count,
-                    d => { obj.StepCombination(d); RefreshControls(); }));
+                controls.Controls.Add(Ui.ChoiceSwitch("坐标", obj.Profile.Coordinates.Select(c => Path.GetFileName(c.Path)),
+                    obj.Coordinate, i => { obj.SelectCoordinate(i); RefreshControls(); }));
+                controls.Controls.Add(Ui.ChoiceSwitch("组合", obj.Spec.Combinations.Select(c => c.Name),
+                    obj.Spec.Combinations.IndexOf(obj.Combination), i => { obj.SelectCombination(i); RefreshControls(); }));
                 controls.Controls.Add(Ui.Button("打开当前组合的批量预览", () =>
                 {
                     using (var document = obj.Spec.Open(library.Root))
@@ -261,8 +270,8 @@ namespace krkrFgiEditor
                 foreach (var group in obj.Combination.Groups)
                 {
                     var layer = obj.Selected(group);
-                    controls.Controls.Add(Ui.Switch(group.Name, layer?.name ?? "(none)", group.Layers.Count,
-                        d => { obj.StepLayer(group, d); RefreshControls(); }, layer?.Image));
+                    controls.Controls.Add(Ui.ChoiceSwitch(group.Name, group.Layers.Select(r => obj.Resolve(r)?.name ?? "(none)"),
+                        group.Selected, i => { obj.SelectLayer(group, i); RefreshControls(); }, layer?.Image));
                 }
             }
             controls.Controls.Add(Ui.Label("拖动对象移动，滚轮缩放"));

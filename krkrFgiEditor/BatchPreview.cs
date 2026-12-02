@@ -98,9 +98,9 @@ namespace krkrFgiEditor
                 var group = groups[i];
                 if (!choices.TryGetValue(group, out Layer layer) || !group.Contains(layer))
                     choices[group] = layer = group.FirstOrDefault();
-                selectors.Controls.Add(Ui.Switch(groupList.Items[i].ToString(), layer?.name ?? "空组", group.Count, delta =>
+                selectors.Controls.Add(Ui.ChoiceSwitch(groupList.Items[i].ToString(), group.Select(l => l.name), group.IndexOf(layer), index =>
                 {
-                    choices[group] = group[Ui.Step(group.IndexOf(choices[group]), delta, group.Count)];
+                    choices[group] = group[index];
                     RefreshPreview();
                 }, layer?.Image));
             }
